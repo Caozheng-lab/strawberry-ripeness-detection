@@ -3,13 +3,15 @@
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](requirements.txt)
 [![ultralytics](https://img.shields.io/badge/Ultralytics-YOLOv8-0bf)](https://github.com/ultralytics/ultralytics)
-[![mAP50](https://img.shields.io/badge/mAP50-0.802-brightgreen)](#实测指标)
+[![mAP50](https://img.shields.io/badge/box%20mAP50-0.802-brightgreen)](#实测指标)
+[![mask](https://img.shields.io/badge/mask%20mAP50-0.795-informational)](#同一份标签第二个任务实例分割)
 
 **给一张温室里拍的草莓照片，模型框出每一颗果，并判断它是全熟、半熟还是未熟。**
 
 - 566 张实拍图 / 1734 个框 / 3 类，**mAP50 0.802、mAP50-95 0.701**（114 张验证集，346 个实例）
-- YOLOv8n @ 640px，单张推理 **4.8 ms**（RTX 4060 Laptop），整轮训练 18 分钟
-- 四个入口：命令行推理、Gradio 网页、FastAPI 接口（自带前端页面）、预标注工具
+- 同一份多边形标签又训了一个实例分割模型：**mask mAP50 0.795、mAP50-95 0.648**，单张 5.2 ms
+- YOLOv8n @ 640px，单张检测推理 **4.8 ms**（RTX 4060 Laptop），整轮训练 18 分钟
+- 五个入口：命令行检测、命令行分割、Gradio 网页、FastAPI 接口（自带前端页面）、预标注工具
 
 ![预测结果](docs/assets/predictions.jpg)
 
@@ -38,6 +40,38 @@
 
 ---
 
+## 同一份标签，第二个任务：实例分割
+
+检测只给框，分割给每颗果的掩膜轮廓。这批标签本来就是 Roboflow 的多边形导出（见下面「数据」一节的格式说明），不用重新标注，把模型换成 `-seg` 就能直接训。
+
+| 任务 | Precision | Recall | mAP50 | mAP50-95 | 单张推理 |
+| --- | --- | --- | --- | --- | --- |
+| 检测 box（YOLOv8n，200 轮） | 0.842 | 0.740 | **0.802** | **0.701** | 4.8 ms |
+| 分割 box（YOLOv8n-seg，200 轮） | 0.798 | 0.749 | 0.791 | 0.684 | 5.2 ms |
+| 分割 mask | 0.800 | 0.751 | 0.795 | 0.648 | 5.2 ms |
+
+逐类 mask 指标（同一验证集，346 个实例）：
+
+| 类别 | 实例数 | Precision | Recall | AP50 | AP50-95 |
+| --- | --- | --- | --- | --- | --- |
+| fullripe 全熟 | 102 | 0.937 | 0.725 | 0.846 | 0.695 |
+| semiripe 半熟 | 44 | 0.631 | 0.773 | 0.721 | 0.653 |
+| unripe 未熟 | 200 | 0.831 | 0.755 | 0.819 | 0.596 |
+| **all** | **346** | **0.800** | **0.751** | **0.795** | **0.648** |
+
+![检测与分割对比](docs/assets/seg-compare.jpg)
+
+每一行三列都是同一张样例图：原图 / 检测框 / 分割掩膜；框颜色都按成熟度上色，不是按置信度。
+
+几点如实说明：
+
+- 分割模型的**框指标**比纯检测低一个点左右（0.791 vs 0.802）：多了一个掩膜分支分走容量，而且这次 batch 是 8（显卡同时还在跑另一个项目），检测那版是 batch 16。
+- 掩膜的 mAP50 和框基本持平，但 mAP50-95 掉到 0.648——像素级 IoU 要求轮廓严丝合缝，而标注本身是多边形近似，这一项天然吃亏。
+- 半熟类 mask 的 Precision 只有 0.631：它和未熟的边界本来就模糊，掩膜比框更容易把这个标注歧义暴露出来。
+- 训练 200 轮上限，第 115 轮最好，第 145 轮早停，RTX 4060 Laptop 上 20 分钟。
+
+---
+
 ## 快速开始
 
 ### 1. 装依赖
@@ -57,7 +91,10 @@ pip install -r requirements.txt
 ```bash
 python predict.py samples                  # 整个目录
 python predict.py 我的照片/xx.jpg --conf 0.5
+python predict_seg.py samples              # 实例分割：掩膜半透明叠加 + 面积统计
 ```
+
+`predict.py` 读 `weights/best.pt`、写 `runs/predict/`；`predict_seg.py` 读 `weights/best-seg.pt`、写 `runs/predict-seg/`。两个权重都在仓库里，不用训练也能跑。
 
 ### 3. Gradio 网页 Demo
 
@@ -82,12 +119,14 @@ python server.py          # 同一个端口，页面和接口一起起
 ```bash
 python train.py                                   # 默认 100 轮
 python train.py --model yolov8s.pt --epochs 200 --name v2
+python train_seg.py --epochs 200                  # 实例分割，默认 yolov8n-seg
 
 # 复现上面的指标
 yolo val model=weights/best.pt data=datasets/data.yaml imgsz=640
+yolo val model=weights/best-seg.pt data=datasets/data.yaml imgsz=640
 ```
 
-`runs/train/<name>/` 下有 `weights/best.pt`、`results.csv` 和全套曲线图。
+`runs/train/<name>/` 下有 `weights/best.pt`、`results.csv` 和全套曲线图；分割训练写到 `runs/train-seg/<name>/`，`results.csv` 里同时有 `metrics/mAP50(B)` 和 `metrics/mAP50(M)` 两套指标。
 
 ### 6. 用你自己的照片继续加数据
 
@@ -141,16 +180,20 @@ python train.py --epochs 100 --name v3
 ```
 .
 ├── train.py            训练（YOLOv8 检测）
+├── train_seg.py        训练（YOLOv8 实例分割，同一份数据）
 ├── predict.py          命令行推理，结果图写到 runs/predict/
+├── predict_seg.py      命令行分割推理，掩膜叠加图写到 runs/predict-seg/
 ├── demo.py             Gradio 网页 Demo
 ├── server.py           FastAPI（同时托管 website/ 前端）
 ├── label_new.py        预标注 → 人工改 → 并进训练集
 ├── maturity.py         类别名与配色（唯一来源）
-├── weights/best.pt     训练好的权重，6 MB
-├── datasets/           566 张图 + YOLO 标签 + data.yaml
+├── weights/best.pt     检测权重，6 MB
+├── weights/best-seg.pt 分割权重，6.8 MB
+├── datasets/           566 张图 + YOLO 多边形标签 + data.yaml
 ├── samples/            4 张演示图
 ├── website/index.html  前端页面（拖拽 / 摄像头 / 结果面板）
-└── docs/assets/        训练曲线、混淆矩阵、PR 曲线、预测图
+├── tools/              出图脚本（README 里的对比图都由它生成）
+└── docs/assets/        预测图、检测/分割对比图、训练曲线、混淆矩阵、PR 曲线
 ```
 
 实测输出（`python predict.py samples`）：
@@ -168,14 +211,31 @@ sample_04.jpg                            unripe=7
 结果图已写入: .../runs/predict
 ```
 
+实例分割（`python predict_seg.py samples`）：
+
+```text
+sample_01.jpg                            fullripe=6                         掩膜面积 4683 px
+sample_02.jpg                            fullripe=3  unripe=3               掩膜面积 3815 px
+sample_03.jpg                            fullripe=1  unripe=5               掩膜面积 72798 px
+sample_04.jpg                            unripe=5                           掩膜面积 2092 px
+
+合计 4 张图，分割出 23 个果实
+  fullripe  10
+  semiripe  0
+  unripe    13
+平均掩膜面积: 3625 px（掩膜像素总和 83389）
+```
+
 ---
 
 ## 局限
 
 - 只验证过温室草莓这一种作物、这一种拍摄条件（白色种植槽 + 晴天顺光）；换场景需要重新标数据。
+- 白色的育果袋、反光的塑料膜会被误判成「未熟」——`samples/sample_04.jpg` 那张就能看到一批高置信度的误检。模型学到的是「白/绿外观 ≈ 未熟」，并不真的判断那是不是一颗果。这是这份数据集最值得补的短板。
 - 模型是 yolov8n，速度优先。换 `yolov8s/m` 通常还能涨 2~4 个点，但推理会慢一倍以上。
 - 密集遮挡、强反光、离镜头很远的果会漏检；`conf` 调低能捞回来一些，代价是误检变多。
 - 半熟 / 未熟的边界有标注噪声，这部分指标已经接近标注一致性上限。
+- 分割的掩膜轮廓直接来自标注多边形（11~273 个点），边缘是折线近似，不会比标注更贴合真实果形；需要更细的边缘得自己重标。
 
 ## License
 

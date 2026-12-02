@@ -26,6 +26,32 @@ def collect(source: str):
     return sorted(f for f in p.rglob("*") if f.suffix.lower() in IMG_EXT)
 
 
+def annotate(img, res, line_width=2):
+    """按 maturity.COLORS 画框（绿=全熟 / 橙=半熟 / 红=未熟），标签加深色底。
+
+    不用 res.plot()：那套默认调色板是按类别索引随机分配的，和 README 的配色说明对不上。
+    """
+    out = img.copy()
+    if res.boxes is None or len(res.boxes) == 0:
+        return out
+
+    for box, cls, conf in zip(res.boxes.xyxy.tolist(), res.boxes.cls.tolist(), res.boxes.conf.tolist()):
+        cls = int(cls)
+        color = maturity.color_of(cls)
+        x1, y1, x2, y2 = [int(v) for v in box]
+        cv2.rectangle(out, (x1, y1), (x2, y2), color, line_width)
+
+        label = "%s %.2f" % (maturity.NAMES[cls], conf)
+        font, fs, th = cv2.FONT_HERSHEY_SIMPLEX, 0.52, 1
+        (tw, tht), base = cv2.getTextSize(label, font, fs, th)
+        tx = min(max(x1, 0), max(out.shape[1] - tw - 4, 0))
+        ty = y1 - 6 if y1 - 6 > tht + 4 else y1 + tht + 4
+        cv2.rectangle(out, (tx - 2, ty - tht - 3), (tx + tw + 3, ty + base), (25, 25, 25), -1)
+        cv2.putText(out, label, (tx, ty), font, fs, color, th, cv2.LINE_AA)
+
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description="草莓成熟度检测推理")
     ap.add_argument("source", help="图片或图片目录")
@@ -53,7 +79,11 @@ def main():
         detail = "  ".join("%s=%d" % (k, v) for k, v in sorted(counts.items()))
         print("%-40s %s" % (f.name, detail or "未检测到"))
         if not args.no_save:
-            cv2.imwrite(os.path.join(args.out, f.stem + "_pred.jpg"), res.plot(line_width=2))
+            img = cv2.imread(str(f))
+            if img is None:
+                print("  (读不出来，跳过出图)")
+                continue
+            cv2.imwrite(os.path.join(args.out, f.stem + "_pred.jpg"), annotate(img, res))
 
     print("\n合计 %d 张图，检测到 %d 个果实" % (len(files), sum(total.values())))
     for name in ("fullripe", "semiripe", "unripe"):

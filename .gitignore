@@ -10,9 +10,10 @@ pred_out/
 new_photos/
 *.log
 
-# 权重：仓库里只留 weights/best.pt，自己训练出来的不进版本库
+# 权重：仓库里只留 weights/best.pt 和 weights/best-seg.pt，自己训练出来的不进版本库
 *.pt
 !weights/best.pt
+!weights/best-seg.pt
 
 # 数据集缓存（ultralytics 自动生成，和图片清单相关）
 datasets/**/labels.cache

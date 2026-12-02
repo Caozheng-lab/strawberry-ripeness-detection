@@ -40,7 +40,7 @@ def main():
         raise SystemExit("找不到数据集配置: %s" % args.data)
 
     model = YOLO(args.model)
-    model.train(
+    res = model.train(
         data=args.data,
         epochs=args.epochs,
         imgsz=args.imgsz,
@@ -49,7 +49,7 @@ def main():
         workers=args.workers,
         patience=args.patience,
         seed=args.seed,
-        project=args.project,
+        project=os.path.abspath(args.project),
         name=args.name,
         val=True,
         plots=True,
@@ -62,7 +62,8 @@ def main():
         mixup=0.1,
     )
 
-    best = os.path.join(args.project, args.name, "weights", "best.pt")
+    best = os.path.join(str(getattr(res, "save_dir", os.path.join(args.project, args.name))),
+                        "weights", "best.pt")
     print("\n最佳权重: %s" % best)
     print("接着跑: python predict.py samples --model %s" % best)
 
