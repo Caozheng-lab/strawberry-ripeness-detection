@@ -11,7 +11,7 @@
 - 566 张实拍图 / 1734 个框 / 3 类，**mAP50 0.802、mAP50-95 0.701**（114 张验证集，346 个实例）
 - 同一份多边形标签又训了一个实例分割模型：**mask mAP50 0.795、mAP50-95 0.648**，单张 5.2 ms
 - YOLOv8n @ 640px，单张检测推理 **4.8 ms**（RTX 4060 Laptop），整轮训练 18 分钟
-- 五个入口：命令行检测、命令行分割、Gradio 网页、FastAPI 接口（自带前端页面）、预标注工具
+- 五个入口：命令行检测、命令行分割、Gradio 网页、FastAPI 接口（自带前端页面）、预标注工具；两个网页端都能切换检测 / 分割
 
 ![预测结果](docs/assets/predictions.jpg)
 
@@ -99,10 +99,11 @@ python predict_seg.py samples              # 实例分割：掩膜半透明叠�
 ### 3. Gradio 网页 Demo
 
 ```bash
-python demo.py            # http://127.0.0.1:7860
+python demo.py                             # 检测权重：http://127.0.0.1:7860
+python demo.py --model weights/best-seg.pt # 分割权重：额外画出半透明掩膜
 ```
 
-上传或拍照 → 出框和统计（全熟几个、半熟几个、未熟几个）。
+上传或拍照 → 出框和统计（全熟几个、半熟几个、未熟几个）。传分割权重时，每颗果实会先铺一层半透明掩膜再描轮廓，统计里多一行掩膜平均面积。
 
 ### 4. API + 自带前端
 
@@ -110,9 +111,12 @@ python demo.py            # http://127.0.0.1:7860
 python server.py          # 同一个端口，页面和接口一起起
 ```
 
-- `POST /api/predict`：multipart 上传字段 `file`，返回归一化框 + 各类计数 + 中文标签
-- `GET /api/health`：健康检查
+- `POST /api/predict?mode=detect`：默认模式，返回归一化框 + 各类计数 + 中文标签
+- `POST /api/predict?mode=seg`：在框的基础上多返回 `masks`（归一化多边形 + 掩膜像素面积）和 `overlay`（画好掩膜的 JPEG data URL），前端可以直接贴图
+- `GET /api/health`：健康检查（列出已加载的模型，没加载 `seg` 时前端会把分割按钮置灰）
 - `GET /`：`website/index.html`（拖拽上传 / 摄像头拍摄 / 结果面板 / 成熟度分布）
+
+页面左上角有「检测框 / 实例分割」切换：检测模式用 canvas 自己画框，分割模式显示服务端渲染的掩膜叠加图；摄像头实时模式切到分割后，前端按返回的多边形逐帧填充掩膜。
 
 ### 5. 训练 / 评测
 

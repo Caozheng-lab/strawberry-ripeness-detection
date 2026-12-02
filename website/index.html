@@ -52,6 +52,18 @@
         background: #fff; color: var(--green); box-shadow: 0 2px 12px rgba(0,0,0,0.08);
     }
 
+    .header-left { display: flex; align-items: center; gap: 14px; }
+    .task-switch {
+        display: flex; gap: 2px; background: #eef2f6; border-radius: 10px; padding: 2px;
+    }
+    .task-btn {
+        padding: 5px 12px; border-radius: 8px; border: none; cursor: pointer;
+        font-size: 12px; font-weight: 600; background: transparent; color: var(--dim);
+        font-family: inherit; transition: all 0.2s; white-space: nowrap;
+    }
+    .task-btn.active { background: #fff; color: var(--teal); box-shadow: 0 1px 6px rgba(0,0,0,0.08); }
+    .task-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
     /* ── Main ── */
     main { max-width: 1300px; margin: 0 auto; padding: 24px 24px 60px; }
 
@@ -185,7 +197,13 @@
 
 <header>
     <div class="inner">
-        <div class="logo"><span class="logo-pulse"></span>精 抓 智 核</div>
+        <div class="header-left">
+            <div class="logo"><span class="logo-pulse"></span>精 抓 智 核</div>
+            <div class="task-switch" title="切换推理任务：检测只给框，分割还给掩膜">
+                <button class="task-btn active" id="btnTaskDetect" onclick="switchTask('detect')">🎯 检测框</button>
+                <button class="task-btn" id="btnTaskSeg" onclick="switchTask('seg')">🎨 实例分割</button>
+            </div>
+        </div>
         <div class="mode-switch">
             <button class="mode-btn active" id="btnUpload" onclick="switchMode('upload')">📷 拍照识别</button>
             <button class="mode-btn" id="btnWebcam" onclick="switchMode('webcam')">📡 实时扫描</button>
@@ -202,15 +220,17 @@
             <span class="tag tag-g">🎯 YOLOv8 检测</span>
             <span class="tag tag-b">🧠 成熟度三分类</span>
             <span class="tag tag-o">⚡ GPU 实时推理</span>
-            <span class="tag tag-p">🍓 多品类支持</span>
+            <span class="tag tag-p">🎨 实例分割 mAP50 0.795</span>
         </div>
     </div>
 
     <!-- Legend -->
     <div style="display:flex;justify-content:center;gap:24px;margin-bottom:20px;flex-wrap:wrap;font-size:13px;">
-        <span>🟢<b style="color:#27ae60;">绿色框</b> = 全熟 fullripe</span>
-        <span>🟠<b style="color:#f39c12;">橙色框</b> = 半熟 semiripe</span>
-        <span>🔴<b style="color:#e74c3c;">红色框</b> = 未熟 unripe</span>
+        <span>🟢<b style="color:#27ae60;">绿色</b> = 全熟 fullripe</span>
+        <span>🟠<b style="color:#f39c12;">橙色</b> = 半熟 semiripe</span>
+        <span>🔴<b style="color:#e74c3c;">红色</b> = 未熟 unripe</span>
+        <span style="color:#999;">|</span>
+        <span style="color:#999;">分割模式：同色半透明掩膜贴合果实轮廓</span>
         <span style="color:#999;">|</span>
         <span style="color:#999;">低置信度(&lt;35%)自动隐藏</span>
     </div>
@@ -292,13 +312,13 @@
     <div class="features-strip">
         <div class="feat-mini">
             <div class="fm-icon">🎯</div>
-            <h4>精准定位</h4>
-            <p>YOLOv8 毫米级检测</p>
+            <h4>双分支推理</h4>
+            <p>检测框 + 实例分割掩膜</p>
         </div>
         <div class="feat-mini">
             <div class="fm-icon">🧠</div>
             <h4>三档分级</h4>
-            <p>未熟·成熟·过熟</p>
+            <p>未熟 · 半熟 · 全熟</p>
         </div>
         <div class="feat-mini">
             <div class="fm-icon">⚡</div>
@@ -317,9 +337,11 @@
 
 <script>
     let currentMode = 'upload';
+    let taskMode = 'detect';        // detect | seg
     let webcamStream = null;
     let webcamInterval = null;
     let lastUploadFile = null;  // 保存上传文件用于实时模式
+    let lastBlob = null;        // 最近一次送检的图，切换任务时重跑
 
     // ── 类别配色 ──
     const CLASS_COLORS = {
@@ -335,6 +357,32 @@
             if (name.toLowerCase().includes(key) || key.includes(name.toLowerCase())) return val;
         }
         return DEFAULT_COLOR;
+    }
+
+    // ── 任务切换：检测框 / 实例分割 ──
+    function switchTask(mode) {
+        if (mode === taskMode) return;
+        taskMode = mode;
+        document.getElementById('btnTaskDetect').classList.toggle('active', mode === 'detect');
+        document.getElementById('btnTaskSeg').classList.toggle('active', mode === 'seg');
+        // 上传模式直接重跑当前图片，方便对比框与掩膜
+        if (currentMode === 'upload' && lastUploadFile) processImage(lastUploadFile);
+    }
+
+    // 启动时问一次服务端，没有分割权重就把按钮置灰
+    fetch('/api/health').then(r => r.json()).then(h => {
+        if (!h.models || !h.models.includes('seg')) {
+            const b = document.getElementById('btnTaskSeg');
+            b.disabled = true;
+            b.title = '服务端未加载分割权重（weights/best-seg.pt）';
+        }
+    }).catch(() => {});
+
+    function showApiError(msg) {
+        const ph = document.getElementById('resultPlaceholder');
+        ph.style.display = 'block';
+        ph.innerHTML = '<div style="font-size:48px;">⚠️</div>' + (msg || 'API 连接失败，请确认服务已启动');
+        document.getElementById('resultIndicator').className = 'dot idle';
     }
 
     // ── 模式切换 ──
@@ -373,20 +421,26 @@
 
     // ── 核心：调用真实 API ──
     async function callPredictAPI(blob) {
+        lastBlob = blob;
         const formData = new FormData();
-        formData.append('file', blob, 'image.jpg');
+        formData.append('file', blob, 'frame.jpg');
         try {
-            const resp = await fetch('/api/predict', { method: 'POST', body: formData });
-            if (!resp.ok) throw new Error('API error: ' + resp.status);
+            const resp = await fetch('/api/predict?mode=' + taskMode, { method: 'POST', body: formData });
+            if (!resp.ok) {
+                let msg = 'API error: ' + resp.status;
+                try { const e = await resp.json(); if (e && e.error) msg = e.error; } catch (_) { }
+                throw new Error(msg);
+            }
             return await resp.json();
         } catch (err) {
             console.error('API调用失败:', err);
+            showApiError(err.message);
             return null;
         }
     }
 
     // ── 拍照模式处理 ──
-    async function processImage(imgSrc, file) {
+    async function processImage(file) {
         const body = document.getElementById('resultBody');
         document.getElementById('resultPlaceholder').style.display = 'none';
         document.getElementById('resultImg').style.display = 'none';
@@ -402,11 +456,7 @@
         const data = await callPredictAPI(file);
         const s = document.getElementById('scanLine'); if (s) s.remove();
 
-        if (!data) {
-            document.getElementById('resultPlaceholder').style.display = 'block';
-            document.getElementById('resultPlaceholder').innerHTML = '<div style="font-size:48px;">⚠️</div>API 连接失败，请确认服务已启动';
-            return;
-        }
+        if (!data) return;   // 错误提示已由 showApiError 给出
 
         // 绘制结果
         const img = new Image();
@@ -423,10 +473,20 @@
         const canvas = document.getElementById('resultCanvas');
         const ctx = canvas.getContext('2d');
         canvas.width = img.width; canvas.height = img.height;
+
+        // 分割模式：服务端已经画好掩膜 + 框，直接贴图（有目标时才用）
+        if (data.mode === 'seg' && data.overlay && data.total > 0) {
+            const ri = document.getElementById('resultImg');
+            ri.src = data.overlay;
+            ri.style.display = 'block';
+            canvas.style.display = 'none';
+            return;
+        }
+
+        const ri = document.getElementById('resultImg');
+        ri.style.display = 'none';
         canvas.style.display = 'block';
         canvas.style.width = '100%';
-        document.getElementById('resultImg').style.display = 'none';
-        document.getElementById('resultCanvas').style.display = 'block';
 
         ctx.drawImage(img, 0, 0, img.width, img.height);
 
@@ -562,7 +622,31 @@
         canvas.height = video.videoHeight;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-        if (data.boxes) {
+        // 分割模式：在实时画面上填充掩膜多边形，型状比框更贴果实
+        if (data.mode === 'seg' && data.masks && data.masks.length) {
+            data.masks.forEach(m => {
+                if (m.confidence < CONF_THRESHOLD) return;
+                const info = getClassInfo(m.class_name);
+                const pts = m.points.map(([px, py]) => [px * canvas.width, py * canvas.height]);
+                ctx.beginPath();
+                pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+                ctx.closePath();
+                ctx.fillStyle = info.color + '66';
+                ctx.fill();
+                ctx.strokeStyle = info.color;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                const top = pts.reduce((a, p) => (p[1] < a[1] ? p : a), pts[0]);
+                const fs = Math.max(12, canvas.width / 60);
+                ctx.font = `bold ${fs}px "Microsoft YaHei",sans-serif`;
+                const txt = `${Math.round(m.confidence * 100)}% ${info.label}`;
+                ctx.fillStyle = info.color;
+                ctx.fillRect(top[0], top[1] - fs - 6, ctx.measureText(txt).width + 8, fs + 6);
+                ctx.fillStyle = '#fff';
+                ctx.fillText(txt, top[0] + 4, top[1] - 5);
+            });
+        } else if (data.boxes) {
             data.boxes.forEach(b => {
                 if (b.confidence < CONF_THRESHOLD) return;
                 const x = b.x * canvas.width, y = b.y * canvas.height;

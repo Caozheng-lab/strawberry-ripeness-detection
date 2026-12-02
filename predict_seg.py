@@ -29,8 +29,12 @@ def collect(source: str):
     return sorted(f for f in p.rglob("*") if f.suffix.lower() in IMG_EXT)
 
 
-def annotate(img, res, alpha=0.4, line_width=2):
-    """在原图上叠加掩膜、轮廓、框和标签，返回 (新图, 每个掩膜的像素面积)。"""
+def annotate(img, res, alpha=0.4, line_width=2, label="full"):
+    """在原图上叠加掩膜、轮廓、框和标签，返回 (新图, 每个掩膜的像素面积)。
+
+    label="full" 画「类别 置信度」；label="conf" 只画置信度（网页端用，避免小果实标签互相压住）；
+    label="none" 不画任何文字。
+    """
     out = img.copy()
     if res.boxes is None or len(res.boxes) == 0:
         return out, []
@@ -41,7 +45,12 @@ def annotate(img, res, alpha=0.4, line_width=2):
                                     res.boxes.xyxy.tolist()):
         cls = int(cls)
         color = maturity.color_of(cls)
-        label = "%s %.2f" % (maturity.NAMES[cls], conf)
+        if label == "full":
+            text = "%s %.2f" % (maturity.NAMES[cls], conf)
+        elif label == "conf":
+            text = "%.0f%%" % (conf * 100)
+        else:
+            text = ""
 
         if poly is not None and len(poly) >= 3:
             pts = np.asarray(poly, dtype=np.int32).reshape(-1, 1, 2)
@@ -55,12 +64,13 @@ def annotate(img, res, alpha=0.4, line_width=2):
         cv2.rectangle(out, (x1, y1), (x2, y2), color, 1)
 
         # 标签：深色底 + 彩色字，避免压在草莓/叶子上看不清
-        font, fs, th = cv2.FONT_HERSHEY_SIMPLEX, 0.52, 1
-        (tw, tht), base = cv2.getTextSize(label, font, fs, th)
-        tx = min(max(x1, 0), max(out.shape[1] - tw - 4, 0))
-        ty = y1 - 6 if y1 - 6 > tht + 4 else y1 + tht + 4
-        cv2.rectangle(out, (tx - 2, ty - tht - 3), (tx + tw + 3, ty + base), (25, 25, 25), -1)
-        cv2.putText(out, label, (tx, ty), font, fs, color, th, cv2.LINE_AA)
+        if text:
+            font, fs, th = cv2.FONT_HERSHEY_SIMPLEX, 0.52, 1
+            (tw, tht), base = cv2.getTextSize(text, font, fs, th)
+            tx = min(max(x1, 0), max(out.shape[1] - tw - 4, 0))
+            ty = y1 - 6 if y1 - 6 > tht + 4 else y1 + tht + 4
+            cv2.rectangle(out, (tx - 2, ty - tht - 3), (tx + tw + 3, ty + base), (25, 25, 25), -1)
+            cv2.putText(out, text, (tx, ty), font, fs, color, th, cv2.LINE_AA)
 
     return out, areas
 
