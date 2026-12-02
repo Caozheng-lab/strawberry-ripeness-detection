@@ -1,0 +1,13 @@
+# 草莓成熟度检测数据集 (566 张 / 1734 个标注框)
+# 来源: Kaggle - Multi-Class Strawberry Ripeness Detection (MEKATRONIK / 温室实拍)
+# 说明: 省略 path 字段时，ultralytics 会把本文件所在目录当作数据集根目录，
+#       因此仓库 clone 到任意路径都能直接用。
+train: train/images
+val: val/images
+
+nc: 3
+# 类别名以视觉语义为准（Roboflow 按字母序导出: ripe / semi-ripe / unripe）
+names:
+  0: fullripe   # 全熟 —— 整颗红透
+  1: semiripe   # 半熟 —— 半红半白
+  2: unripe     # 未熟 —— 白/绿

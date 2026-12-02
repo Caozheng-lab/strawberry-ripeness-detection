@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 训练 / 推理产物
+runs/
+pred_out/
+new_photos/
+*.log
+
+# 权重：仓库里只留 weights/best.pt，自己训练出来的不进版本库
+*.pt
+!weights/best.pt
+
+# 数据集缓存（ultralytics 自动生成，和图片清单相关）
+datasets/**/labels.cache
+*.cache
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# 杂物
+*.zip
+yolo26n.pt
