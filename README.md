@@ -1,7 +1,7 @@
 # 🍓 草莓成熟度检测 · Strawberry Ripeness Detection
 
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![python](https://img.shields.io/badge/python-3.9%2B-blue)](requirements.txt)
+[![python](https://img.shields.io/badge/python-3.10%2B-blue)](requirements.txt)
 [![ultralytics](https://img.shields.io/badge/Ultralytics-YOLOv8-0bf)](https://github.com/ultralytics/ultralytics)
 [![mAP50](https://img.shields.io/badge/mAP50-0.802-brightgreen)](#实测指标)
 
@@ -41,6 +41,8 @@
 ## 快速开始
 
 ### 1. 装依赖
+
+需要 Python **3.10+**（`gradio 6` 的最低要求，3.9 上 `pip` 会直接解析失败）。
 
 ```bash
 git clone https://github.com/Caozheng-lab/strawberry-ripeness-detection.git
@@ -117,7 +119,7 @@ python train.py --epochs 100 --name v3
 
 ## 数据
 
-来源：[Kaggle · Multi-Class Strawberry Ripeness Detection](https://www.kaggle.com/datasets/mekatronik/multi-class-strawberry-ripeness-detection)（MEKATRONIK 温室实拍），原始为 Roboflow 分割标注导出，这里按检测任务重新整理。
+来源：[Kaggle · Multi-Class Strawberry Ripeness Detection](https://www.kaggle.com/datasets/mekatronik/multi-class-strawberry-ripeness-detection)（MEKATRONIK 温室实拍）。
 
 | 项目 | 值 |
 | --- | --- |
@@ -125,6 +127,8 @@ python train.py --epochs 100 --name v3
 | 标注框 | 1734 个（fullripe 520 / semiripe 247 / unripe 967） |
 | 类别 | 3 类成熟度 |
 | 体积 | 约 40 MB，随仓库提供，clone 下来即可训练 |
+
+**标签格式说明**：`datasets/*/labels/*.txt` 保留的是 Roboflow 导出的**多边形**标注（每行 `class + x1 y1 x2 y2 ...`，列数是 2n+1 而不是检测任务的 5 列）。训练和评测时 ultralytics 会自动把多边形转成外接矩形框，所以本文所有指标都是**检测口径**；权重、框坐标、类别 id 都没有因为格式变化而改动。如果你用非 ultralytics 的工具读这批标签，需要按 `seg` 格式解析。
 
 `datasets/data.yaml` 里没有写 `path` 字段，ultralytics 会把 yaml 所在目录当数据集根目录，所以仓库放在哪个盘、哪个目录下都能跑。
 
